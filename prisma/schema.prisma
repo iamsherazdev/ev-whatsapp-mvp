@@ -1,0 +1,201 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum CustomerType {
+  LEAD
+  EXISTING
+}
+
+enum CustomerStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+}
+
+enum ConversationStatus {
+  BOT_ACTIVE
+  HUMAN_REQUIRED
+  CLOSED
+}
+
+enum ConversationStage {
+  NEW
+  ASKED_CAR
+  ASKED_POSTCODE
+  CHECKING_STATION
+  STATION_SHARED
+  HUMAN_REQUIRED
+  CLOSED
+}
+
+enum MessageDirection {
+  INBOUND
+  OUTBOUND
+  SYSTEM
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  TEMPLATE
+  SYSTEM
+}
+
+enum NetworkType {
+  TESLA_PUBLIC
+  IONITY
+  OTHER
+}
+
+enum CarType {
+  TESLA
+  NON_TESLA
+  MG
+  ALL
+}
+
+enum ChargingSessionStatus {
+  PENDING
+  AT_STATION
+  STARTING
+  CHARGING_STARTED
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  PAY_AFTER_CHARGE
+  FAILED
+  REFUNDED
+}
+
+model Customer {
+  id           String         @id @default(cuid())
+  name         String?
+  phone        String         @unique
+  carMake      String?
+  carModel     String?
+  postcode     String?
+  type         CustomerType   @default(LEAD)
+  status       CustomerStatus @default(ACTIVE)
+  notes        String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  conversations    Conversation[]
+  stationSearches  StationSearch[]
+  chargingSessions ChargingSession[]
+  payments         Payment[]
+}
+
+model Conversation {
+  id              String             @id @default(cuid())
+  customerId      String
+  phone           String
+  status          ConversationStatus @default(BOT_ACTIVE)
+  stage           ConversationStage  @default(NEW)
+  assignedTo      String?
+  lastMessageAt   DateTime           @default(now())
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  customer         Customer          @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  messages         Message[]
+  stationSearches  StationSearch[]
+  chargingSessions ChargingSession[]
+  payments         Payment[]
+
+  @@index([phone])
+  @@index([status])
+  @@index([stage])
+}
+
+model Message {
+  id                String           @id @default(cuid())
+  conversationId    String
+  direction         MessageDirection
+  messageType       MessageType      @default(TEXT)
+  messageText       String?
+  whatsappMessageId String?
+  rawPayload        Json?
+  createdAt         DateTime         @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@index([createdAt])
+}
+
+model Offer {
+  id          String      @id @default(cuid())
+  title       String
+  network     NetworkType
+  carType     CarType
+  price       Decimal     @db.Decimal(10, 2)
+  currency    String      @default("GBP")
+  description String?
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  chargingSessions ChargingSession[]
+}
+
+model StationSearch {
+  id             String   @id @default(cuid())
+  customerId     String
+  conversationId String
+  car            String
+  postcode       String
+  networkFilter  String
+  stationsJson   Json
+  createdAt      DateTime @default(now())
+
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
+
+model ChargingSession {
+  id              String                @id @default(cuid())
+  customerId      String
+  conversationId  String
+  stationPostcode String?
+  machineNumber   String?
+  selectedOfferId String?
+  status          ChargingSessionStatus @default(PENDING)
+  notes           String?
+  startedAt       DateTime?
+  completedAt     DateTime?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  customer      Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  conversation  Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  selectedOffer Offer?       @relation(fields: [selectedOfferId], references: [id])
+}
+
+model Payment {
+  id             String        @id @default(cuid())
+  customerId     String
+  conversationId String
+  amount         Decimal?      @db.Decimal(10, 2)
+  currency       String        @default("GBP")
+  method         String        @default("taptap_send")
+  status         PaymentStatus @default(PENDING)
+  screenshotUrl  String?
+  verifiedAt     DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  customer     Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+}
